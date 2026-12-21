@@ -36,8 +36,10 @@ def main():
     Image.fromarray((np.clip(frame, 0, 1) * 255 + 0.5).astype(np.uint8)).save(os.path.join(tmp, "f.png"))
     hls = os.path.join(tmp, "watch-page", "s")
     # VP9 4:4:4 in fMP4 segments: Playwright's Chromium has no H.264, and 4:4:4 keeps chroma out of the comparison.
+    # Tagged BT.709 (as OBS streams are): untagged fMP4 is read as 709 by the browser and as 601 by ffmpeg.
     subprocess.run(["ffmpeg", "-loglevel", "error", "-y", "-loop", "1", "-i", os.path.join(tmp, "f.png"), "-t", "6",
-                    "-r", "30", "-c:v", "libvpx-vp9", "-crf", "4", "-b:v", "0", "-pix_fmt", "yuv444p", "-g", "30",
+                    "-r", "30", "-vf", "scale=out_color_matrix=bt709:out_range=tv", "-colorspace", "bt709",
+                    "-color_primaries", "bt709", "-color_trc", "bt709", "-color_range", "tv", "-c:v", "libvpx-vp9", "-crf", "4", "-b:v", "0", "-pix_fmt", "yuv444p", "-g", "30",
                     "-f", "hls", "-hls_time", "1", "-hls_playlist_type", "vod", "-hls_segment_type", "fmp4",
                     os.path.join(hls, "stream.m3u8")], check=True)
     subprocess.run(["ffmpeg", "-loglevel", "error", "-y", "-i", os.path.join(hls, "stream.m3u8"), "-frames:v", "1",
