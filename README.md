@@ -10,6 +10,7 @@ Target: **Windows 11, OBS Studio 31+ (Direct3D 11)**. Linux builds are produced 
 | **Perceptual Color Reduction** | Perceptual color/noise reduction in OKLab, measured against encoder bitrate | [plugins/perceptual-color-reduction](plugins/perceptual-color-reduction/README.md) |
 | **Foveated Squish** | Squeezes the frame edges (X and Y) so a fixed bitrate goes to the sharp 1:1 center (+2.5 dB center PSNR at the same CBR); shareable config string | [plugins/foveated-squish](plugins/foveated-squish/README.md) |
 | **DBpO Unsquish** (Chrome/Edge extension) | Viewer side of Foveated Squish: unfolds the stream back to full shape with WebGL | [viewer/unsquish-extension](viewer/unsquish-extension/README.md) |
+| **Watch page** | A web page you send viewers to: plays a second copy of the squished stream (WebRTC or HLS) unfolded, next to the Twitch chat, nothing to install | [viewer/watch-page](viewer/watch-page/README.md) |
 
 ## Installing (Windows)
 

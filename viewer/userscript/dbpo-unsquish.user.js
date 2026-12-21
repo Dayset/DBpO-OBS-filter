@@ -1276,6 +1276,8 @@ for (const k of ENH_KEYS) {
 }
 load();
 
+window.__dbpoPanel.getElementById("gear").addEventListener("click", load);
+
 }
 
 {
@@ -1293,7 +1295,8 @@ load();
 (() => {
 	"use strict";
 	const root = document.documentElement;
-	const channel = (location.pathname.split("/")[1] || "").toLowerCase();
+	// A watch page off twitch.tv names its channel in <html data-dbpo-channel>.
+	const channel = (root.dataset.dbpoChannel || location.pathname.split("/")[1] || "").toLowerCase();
 	if (!/^[a-z0-9_]{3,25}$/.test(channel)) return;
 	const DEFAULT_DELAY_MS = 1500;
 	const STALE_MS = 30000; // ignore signals older than this (reconnect replays)
