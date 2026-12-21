@@ -30,17 +30,16 @@ img.onload = () => { c.width = img.width; c.height = img.height; (function f() {
 img.src = "f.png";
 window.answer = async (offer) => {
   const pc = new RTCPeerConnection();
-  const track = c.captureStream(30).getVideoTracks()[0];
-  pc.addTransceiver(track, { direction: "sendonly" });
   await pc.setRemoteDescription({ type: "offer", sdp: offer });
-  for (const s of pc.getSenders()) {
-    const p = s.getParameters();
-    p.degradationPreference = "maintain-resolution";
-    if (!p.encodings.length) p.encodings = [{}];
-    p.encodings[0].maxBitrate = 20000000;
-    await s.setParameters(p).catch(() => {});
-  }
+  // Answer on the offer's own video m-line (a transceiver added before would be a separate, unused one).
+  const tr = pc.getTransceivers().find((t) => t.receiver.track.kind === "video");
+  await tr.sender.replaceTrack(c.captureStream(30).getVideoTracks()[0]);
+  tr.direction = "sendonly";
   await pc.setLocalDescription(await pc.createAnswer());
+  const p = tr.sender.getParameters();
+  p.degradationPreference = "maintain-resolution";
+  if (p.encodings && p.encodings.length) p.encodings[0].maxBitrate = 20000000;
+  await tr.sender.setParameters(p).catch(() => {});
   await new Promise((done) => { pc.onicegatheringstatechange = () => pc.iceGatheringState === "complete" && done(); setTimeout(done, 1000); });
   return pc.localDescription.sdp;
 };
@@ -89,7 +88,14 @@ def main():
 
         page.route("**/live/whep", whep)
         page.goto(f"{base}/watch-page/index.html?src=/live/whep&fsq=" + urllib.parse.quote(ea.CFG))
-        page.wait_for_function("document.querySelector('canvas[data-dbpo-unsquish]') !== null", timeout=30000)
+        try:
+            page.wait_for_function("document.querySelector('canvas[data-dbpo-unsquish]') !== null", timeout=30000)
+        except Exception:
+            v = page.evaluate("(() => { const v = document.getElementById('v'); return { ready: v.readyState, "
+                              "w: v.videoWidth, tracks: v.srcObject ? v.srcObject.getTracks().length : -1, "
+                              "msg: document.getElementById('msg').textContent }; })()")
+            print(f"no unsquish canvas: offers {len(offers)}, video {v}, page errors: {errors or 'none'}\nFAIL")
+            sys.exit(1)
         page.wait_for_timeout(4000)  # let WebRTC's bitrate ramp up
         data = page.evaluate("""() => {
             const c = document.querySelector('canvas[data-dbpo-unsquish]');
