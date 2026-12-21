@@ -35,9 +35,9 @@ def main():
     frame, _ = ea.am.squish_frame_with_atlas(ea.source(), ea.CFG, ea.OUT_W, ea.OUT_H, blank_duplicate=True)
     Image.fromarray((np.clip(frame, 0, 1) * 255 + 0.5).astype(np.uint8)).save(os.path.join(tmp, "f.png"))
     hls = os.path.join(tmp, "watch-page", "s")
-    # VP9 in fMP4 segments: Playwright's Chromium has no H.264.
+    # VP9 4:4:4 in fMP4 segments: Playwright's Chromium has no H.264, and 4:4:4 keeps chroma out of the comparison.
     subprocess.run(["ffmpeg", "-loglevel", "error", "-y", "-loop", "1", "-i", os.path.join(tmp, "f.png"), "-t", "6",
-                    "-r", "30", "-c:v", "libvpx-vp9", "-crf", "4", "-b:v", "0", "-pix_fmt", "yuv420p", "-g", "30",
+                    "-r", "30", "-c:v", "libvpx-vp9", "-crf", "4", "-b:v", "0", "-pix_fmt", "yuv444p", "-g", "30",
                     "-f", "hls", "-hls_time", "1", "-hls_playlist_type", "vod", "-hls_segment_type", "fmp4",
                     os.path.join(hls, "stream.m3u8")], check=True)
     subprocess.run(["ffmpeg", "-loglevel", "error", "-y", "-i", os.path.join(hls, "stream.m3u8"), "-frames:v", "1",
@@ -62,6 +62,10 @@ def main():
         page.goto(url)
         page.wait_for_function("document.querySelector('canvas[data-dbpo-unsquish]') !== null", timeout=30000)
         page.wait_for_timeout(1500)
+        # Opening the settings panel refreshes it; the config auto-detected from ?fsq= must show there.
+        page.evaluate("window.__dbpoPanel.getElementById('gear').click()")
+        page.wait_for_function("window.__dbpoPanel.getElementById('status').textContent.includes('sharp areas')",
+                               timeout=10000)
         data = page.evaluate("""() => {
             const c = document.querySelector('canvas[data-dbpo-unsquish]');
             const gl = c.getContext('webgl');
@@ -77,10 +81,10 @@ def main():
     dec = np.asarray(Image.open(os.path.join(tmp, "dec.png")).convert("RGB"), np.float64) / 255
     ref = ea.am.unsquish_with_atlas(dec, ea.CFG, ea.OUT_W, ea.OUT_H, ea.SRC_W, ea.SRC_H)
     err = np.abs(out - ref).mean() * 255
-    print(f"watch page canvas {data['w']}x{data['h']}, vs reference viewer {err:.2f}/255; "
+    per_channel = ", ".join(f"{e:.2f}" for e in np.abs(out - ref).mean(axis=(0, 1)) * 255)
+    print(f"watch page canvas {data['w']}x{data['h']}, vs reference viewer {err:.2f}/255 (RGB {per_channel}); "
           f"status: {data['status'][:70]!r}; page errors: {errors or 'none'}")
-    # 4:2:0 chroma is upsampled differently by Chromium and ffmpeg, so allow more than the 4:4:4 tests do.
-    ok = (data["w"], data["h"]) == (ea.OUT_W, ea.OUT_H) and err < 3.0 and not errors and data["chatHidden"] \
+    ok = (data["w"], data["h"]) == (ea.OUT_W, ea.OUT_H) and err < 1.0 and not errors and data["chatHidden"] \
         and "2 sharp areas" in data["status"]
     print("PASS" if ok else "FAIL")
     sys.exit(0 if ok else 1)

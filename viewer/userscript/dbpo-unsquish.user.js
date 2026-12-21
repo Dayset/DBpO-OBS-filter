@@ -1276,6 +1276,8 @@ for (const k of ENH_KEYS) {
 }
 load();
 
+window.__dbpoPanel.getElementById("gear").addEventListener("click", load);
+
 }
 
 {

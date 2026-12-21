@@ -123,6 +123,8 @@ def build_userscript():
     popup_js = read("popup.js").replace(
         "const $ = (id) => document.getElementById(id);", "const $ = (id) => window.__dbpoPanel.getElementById(id);", 1)
     assert "__dbpoPanel" in popup_js
+    # The panel is built once, so refresh it on open (a config auto-detected since then shows up).
+    popup_js += '\nwindow.__dbpoPanel.getElementById("gear").addEventListener("click", load);\n'
     parts = [
         HEADER,
         "(function () {\n\"use strict\";\n",
