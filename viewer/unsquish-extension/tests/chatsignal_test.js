@@ -8,17 +8,17 @@ const assert = require("assert");
 
 const src = fs.readFileSync(path.join(__dirname, "..", "chatsignal.js"), "utf8");
 
-function load(channel, delayMs) {
+function load(channel, delayMs, pathname = "/" + channel) {
 	const sent = [];
 	const sockets = [];
 	class FakeWS {
 		constructor(url) { this.url = url; this.sent = []; sockets.push(this); }
 		send(m) { this.sent.push(m); sent.push(m); }
 	}
-	const root = { dataset: {} };
+	const root = { dataset: pathname === "/" + channel ? {} : { dbpoChannel: channel } };
 	const ctx = {
 		document: { documentElement: root },
-		location: { pathname: "/" + channel },
+		location: { pathname },
 		chrome: { storage: { sync: { get: (_d, cb) => cb({ chatSignal: true, chatDelayMs: delayMs }) } } },
 		WebSocket: FakeWS,
 		setTimeout, clearTimeout, Date, String, Number, Math, console,
@@ -116,6 +116,12 @@ test("multi-line frames and PING/PONG", async () => {
 	assert.ok(sent.includes("PONG :tmi.twitch.tv"));
 	assert.strictEqual(root.dataset.dbpoFsq, "on");
 	assert.ok(ws.sent.includes("JOIN #streamer"), "joins the channel");
+});
+
+test("watch page: channel comes from <html data-dbpo-channel>, not the page path", () => {
+	const { ws } = load("streamer", 1, "/viewer/watch-page/");
+	ws.onopen();
+	assert.ok(ws.sent.includes("JOIN #streamer"), "joins the named channel");
 });
 
 let failed = 0;

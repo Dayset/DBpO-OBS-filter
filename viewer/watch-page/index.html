@@ -1,0 +1,99 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Live stream</title>
+<style>
+	html, body { margin: 0; height: 100%; background: #0e0e10; color: #efeff1; font: 14px system-ui, sans-serif; }
+	main { display: flex; height: 100%; }
+	#player { position: relative; flex: 1; background: #000; min-width: 0; }
+	#v { width: 100%; height: 100%; display: block; }
+	#bar { position: absolute; left: 0; right: 0; bottom: 0; display: flex; gap: 8px; align-items: center; padding: 8px 8px 8px 52px; /* clears the settings button */
+		background: linear-gradient(transparent, #000b); opacity: 0; transition: opacity .2s; }
+	#player:hover #bar, #bar:focus-within { opacity: 1; }
+	#bar button { background: none; border: 0; color: inherit; font: inherit; cursor: pointer; padding: 4px 8px; }
+	#bar .grow { flex: 1; }
+	#msg { position: absolute; inset: 0; display: grid; place-items: center; text-align: center; padding: 16px; }
+	#chat { width: 340px; border: 0; }
+	@media (max-width: 800px) { main { flex-direction: column; } #player { flex: none; aspect-ratio: 16 / 9; } #chat { width: 100%; flex: 1; } }
+</style>
+</head>
+<body>
+<main>
+	<div id="player">
+		<video id="v" autoplay muted playsinline crossorigin="anonymous"></video>
+		<div id="msg" hidden></div>
+		<div id="bar">
+			<button id="play">Pause</button>
+			<button id="mute">Unmute</button>
+			<input id="vol" type="range" min="0" max="1" step="0.05" value="1" aria-label="Volume">
+			<span class="grow"></span>
+			<button id="full">Fullscreen</button>
+		</div>
+	</div>
+	<iframe id="chat" title="Twitch chat" hidden></iframe>
+</main>
+<h1 id="title" hidden></h1>
+<script>
+/*
+ * DBpO watch page: plays the streamer's second copy of a Foveated Squish stream (HLS) and unfolds it
+ * with the same WebGL viewer as the DBpO Unsquish extension, next to the Twitch chat. See README.md.
+ * Streamer: fill in these three, or pass ?src=...&channel=...&fsq=... in the link.
+ */
+const DEFAULTS = {
+	src: "", // HLS address of the second copy, e.g. https://customer-xxxx.cloudflarestream.com/<live input id>/manifest/video.m3u8
+	channel: "", // Twitch channel name, for the chat and the fsq:on/off chat signal
+	fsq: "", // the FSQ1:... config string from the Foveated Squish filter
+};
+const q = new URLSearchParams(location.search);
+const opt = (k) => q.get(k) || DEFAULTS[k];
+const video = document.getElementById("v"), msg = document.getElementById("msg");
+const say = (t) => { msg.textContent = t; msg.hidden = !t; };
+
+// The viewer script reads the config from the page title elements and the channel from <html>.
+document.getElementById("title").textContent = opt("fsq");
+const channel = opt("channel").toLowerCase();
+if (/^[a-z0-9_]{3,25}$/.test(channel)) {
+	document.documentElement.dataset.dbpoChannel = channel;
+	const chat = document.getElementById("chat");
+	chat.src = `https://www.twitch.tv/embed/${channel}/chat?parent=${location.hostname}&darkpopout`;
+	chat.hidden = false;
+	document.title = `${channel} (live)`;
+}
+
+const src = opt("src");
+if (!src) say("No stream address set: add ?src=... to the link.");
+else if (window.MediaSource || window.ManagedMediaSource) {
+	const s = document.createElement("script");
+	s.src = "https://cdn.jsdelivr.net/npm/hls.js@1.7.5/dist/hls.min.js";
+	s.integrity = "sha384-OYXwUsBNRex9vwWB4Qxhv5BJQXmysScivKT6Q/AC3xiCOcczxtUcVMrTZ4DbM7M2";
+	s.crossOrigin = "anonymous";
+	s.onload = () => {
+		const hls = new Hls({ liveSyncDurationCount: 2 });
+		hls.on(Hls.Events.ERROR, (_e, d) => {
+			if (!d.fatal) return;
+			say("The stream is offline or can't be loaded. Retrying...");
+			if (d.type === Hls.ErrorTypes.MEDIA_ERROR) hls.recoverMediaError();
+			else setTimeout(() => hls.loadSource(src), 5000);
+		});
+		hls.on(Hls.Events.FRAG_LOADED, () => say(""));
+		hls.loadSource(src);
+		hls.attachMedia(video);
+	};
+	s.onerror = () => say("Couldn't load the video player library.");
+	document.head.append(s);
+} else video.src = src; // iPhone Safari plays HLS natively
+
+// The unsquish canvas hides the video's own controls, so the page has its own.
+const $ = (id) => document.getElementById(id);
+$("play").onclick = () => (video.paused ? video.play() : video.pause());
+video.onplay = video.onpause = () => ($("play").textContent = video.paused ? "Play" : "Pause");
+$("mute").onclick = () => { video.muted = !video.muted; };
+$("vol").oninput = (e) => { video.volume = +e.target.value; video.muted = false; };
+video.onvolumechange = () => ($("mute").textContent = video.muted ? "Unmute" : "Mute");
+$("full").onclick = () => (document.fullscreenElement ? document.exitFullscreen() : $("player").requestFullscreen());
+</script>
+<script src="../userscript/dbpo-unsquish.user.js"></script>
+</body>
+</html>
