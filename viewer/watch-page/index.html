@@ -37,12 +37,12 @@
 <h1 id="title" hidden></h1>
 <script>
 /*
- * DBpO watch page: plays the streamer's second copy of a Foveated Squish stream (HLS) and unfolds it
+ * DBpO watch page: plays the streamer's second copy of a Foveated Squish stream (WebRTC or HLS) and unfolds it
  * with the same WebGL viewer as the DBpO Unsquish extension, next to the Twitch chat. See README.md.
  * Streamer: fill in these three, or pass ?src=...&channel=...&fsq=... in the link.
  */
 const DEFAULTS = {
-	src: "", // HLS address of the second copy, e.g. https://customer-xxxx.cloudflarestream.com/<live input id>/manifest/video.m3u8
+	src: "", // address of the second copy: a WebRTC (WHEP) address, e.g. https://your-server:8889/live/whep, or an HLS .m3u8
 	channel: "", // Twitch channel name, for the chat and the fsq:on/off chat signal
 	fsq: "", // the FSQ1:... config string from the Foveated Squish filter
 };
@@ -63,7 +63,36 @@ if (/^[a-z0-9_]{3,25}$/.test(channel)) {
 }
 
 const src = opt("src");
+const offline = () => say("The stream is offline or can't be loaded. Retrying...");
+
+/* WebRTC (WHEP): any src that isn't an .m3u8 playlist. Under a second behind the streamer. */
+async function whep() {
+	const pc = new RTCPeerConnection(), media = new MediaStream();
+	pc.addTransceiver("video", { direction: "recvonly" });
+	pc.addTransceiver("audio", { direction: "recvonly" });
+	pc.ontrack = (e) => media.addTrack(e.track);
+	const retry = () => { pc.close(); offline(); setTimeout(whep, 5000); };
+	pc.onconnectionstatechange = () => {
+		if (pc.connectionState === "connected") say("");
+		if (pc.connectionState === "failed" || pc.connectionState === "disconnected") retry();
+	};
+	try {
+		await pc.setLocalDescription(await pc.createOffer());
+		await new Promise((done) => { // send the offer with its candidates (no trickle), at most 1 s later
+			pc.onicegatheringstatechange = () => pc.iceGatheringState === "complete" && done();
+			setTimeout(done, 1000);
+		});
+		const res = await fetch(src, { method: "POST", headers: { "Content-Type": "application/sdp" }, body: pc.localDescription.sdp });
+		if (!res.ok) throw new Error(res.status);
+		await pc.setRemoteDescription({ type: "answer", sdp: await res.text() });
+		video.srcObject = media;
+	} catch (e) {
+		retry();
+	}
+}
+
 if (!src) say("No stream address set: add ?src=... to the link.");
+else if (!new URL(src, location.href).pathname.endsWith(".m3u8")) whep();
 else if (window.MediaSource || window.ManagedMediaSource) {
 	const s = document.createElement("script");
 	s.src = "https://cdn.jsdelivr.net/npm/hls.js@1.7.5/dist/hls.min.js";
@@ -73,7 +102,7 @@ else if (window.MediaSource || window.ManagedMediaSource) {
 		const hls = new Hls({ liveSyncDurationCount: 2 });
 		hls.on(Hls.Events.ERROR, (_e, d) => {
 			if (!d.fatal) return;
-			say("The stream is offline or can't be loaded. Retrying...");
+			offline();
 			if (d.type === Hls.ErrorTypes.MEDIA_ERROR) hls.recoverMediaError();
 			else setTimeout(() => hls.loadSource(src), 5000);
 		});
